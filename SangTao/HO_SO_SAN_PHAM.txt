@@ -1,0 +1,282 @@
+
+---
+
+# HỒ SƠ SẢN PHẨM — SMART FILE SUBMISSION PORTAL
+
+### CỔNG UPLOAD TÀI LIỆU HỌC TẬP
+
+---
+
+## 1. Tên sản phẩm
+
+**Smart File Submission Portal — Cổng tiếp nhận và quản lý tài liệu học tập.**
+
+Sản phẩm phục vụ sinh viên và giảng viên nộp, lưu trữ, tra cứu, tải về và thống kê tài liệu học tập (giáo trình, bài giảng, đề thi, tài liệu tham khảo, hình ảnh minh họa), thay thế hoàn toàn việc gửi file thủ công qua email/nhóm chat.
+
+---
+
+## 2. Vấn đề khách hàng & Giải pháp khắc phục
+
+* **Thất lạc & khó kiểm soát:** Tài liệu gửi qua email dễ trôi, khó phân biệt tài liệu cũ/mới $\rightarrow$ *Hệ thống cấp mã định danh `file_id` (UUID), gắn metadata rõ ràng và hỗ trợ tra cứu/lọc tức thì.*
+* **Trùng tên & ghi đè:** Nhiều người cùng gửi `baigiang.pdf` gây đè dữ liệu $\rightarrow$ *Hệ thống tự động sinh tên file vật lý bằng UUID ngẫu nhiên, đồng thời lưu giữ tên file gốc để người dùng nhận diện.*
+* **Gửi sai định dạng & dung lượng:** Gửi file `.exe`, file rỗng hoặc file quá lớn gây nghẽn hệ thống $\rightarrow$ *Chặn file rỗng, kiểm tra đuôi file kết hợp Magic Number và giới hạn dung lượng theo từng nhóm tài liệu.*
+* **File rác & ghi nhận khống:** Lưu file lỗi nhưng hệ thống vẫn ghi nhận dữ liệu (hoặc ngược lại) $\rightarrow$ *Quy trình Staging + Commit và cơ chế Rollback 2 chiều: chỉ ghi nhận dữ liệu khi file đã lưu an toàn; xóa file vật lý ngay nếu ghi CSDL thất bại.*
+
+---
+
+## 3. Nhóm người dùng
+
+* **Sinh viên:** Nộp tài liệu tham khảo, bài thu hoạch, hình ảnh minh họa; tra cứu và tải tài liệu học tập.
+* **Giảng viên / Trợ giảng:** Upload giáo trình, bài giảng, đề cương, đề thi; quản lý và tra cứu tài liệu môn học.
+* **Quản trị viên (Admin):** Kiểm soát toàn bộ tài liệu, xóa tài liệu lỗi thời/hết hạn, theo dõi thống kê dung lượng lưu trữ của hệ thống.
+
+---
+
+## 4. Danh sách chức năng
+
+* **Tiếp nhận Form dữ liệu:** Nhận 6 trường thông tin (`ho_ten`, `email`, `ma_sinh_vien`, `loai_tai_lieu`, `tieu_de`, `mo_ta`). Chuẩn hóa chuỗi (trim khoảng trắng, lowercase email, uppercase loại tài liệu).
+* **Upload file đa định dạng:** Phân nhóm kiểm tra nghiêm ngặt (Văn bản: $\le 20\text{ MB}$; Hình ảnh: $\le 5\text{ MB}$). Xử lý file nhiều dấu chấm (`doc.v1.final.pdf`) và loại bỏ ký tự nguy hiểm.
+* **Quản lý lưu trữ an toàn (Storage):** Tự động khởi tạo thư mục logic (`storage/temp`, `storage/tai_lieu`, `storage/hinh_anh`). Chặn hoàn toàn tấn công Path Traversal.
+* **Tra cứu, Tải về & Xóa file:** Hỗ trợ lọc theo `loai_tai_lieu`, `ma_sinh_vien`; tải file nguyên bản theo tên gốc; xóa đồng thời file vật lý và bản ghi DB.
+* **Thống kê dung lượng:** Tổng hợp tổng số file, tổng dung lượng sử dụng và chi tiết theo từng phân loại tài liệu.
+
+---
+
+## 5. Quy tắc nghiệp vụ
+
+**5.1. Quy tắc dữ liệu Form**
+
+* **Trường bắt buộc:** `ho_ten`, `email`, `ma_sinh_vien`, `loai_tai_lieu`, `tieu_de` (Không được để trống hoặc chỉ chứa toàn khoảng trắng).
+* **Trường không bắt buộc:** `mo_ta` (Cho phép để trống/null).
+* **Email:** Phải đúng định dạng chuẩn (`Regex`), tự động cắt khoảng trắng và đưa về chữ thường.
+* **Loại tài liệu:** Phải thuộc 1 trong 5 loại hợp lệ:
+* *Nhóm văn bản:* `GIAO_TRINH`, `BAI_GIANG`, `DE_THI`, `TAI_LIEU_THAM_KHAO`.
+* *Nhóm hình ảnh:* `HINH_ANH_MINH_HOA`.
+
+
+
+**5.2. Quy tắc File**
+
+* **Nhóm văn bản:** Chỉ chấp nhận `.pdf`, `.docx`, `.pptx`; dung lượng $\le 20\text{ MB}$.
+* **Nhóm hình ảnh:** Chỉ chấp nhận `.jpg`, `.jpeg`, `.png`; dung lượng $\le 5\text{ MB}$.
+* **Kiểm tra tính toàn vẹn:** File không được rỗng ($0\text{ byte}$), phải có tên và đuôi mở rộng hợp lệ. Kiểm tra Magic Number ở chunk đầu tiên, không tin cậy `content-type` từ client.
+* **Sinh tên an toàn:** Tên file lưu trữ vật lý = `{uuid4()}{ext_goc}`.
+
+**5.3. Quy tắc lưu trữ & Tính nguyên tử (Atomicity)**
+
+* File được ghi vào `storage/temp/` trước theo từng chunk $1\text{ MB}$.
+* Chỉ chuyển file sang thư mục chính thức và ghi DB khi dữ liệu hợp lệ $100\%$.
+* Nếu có bất kỳ lỗi nào xảy ra trong quá trình ghi đĩa hoặc ghi DB $\rightarrow$ Kích hoạt Rollback: xóa sạch file trên đĩa, rollback giao dịch DB, trả mã lỗi phù hợp (`4xx`/`500`).
+
+---
+
+## 6. Danh sách API
+
+| Method | Endpoint | Chức năng | Phân quyền/Ghi chú |
+| --- | --- | --- | --- |
+| `POST` | `/files/upload` | Nhận Form và upload file kèm xác thực | multipart/form-data |
+| `GET` | `/files` | Lấy danh sách tài liệu (hỗ trợ lọc) | Query: `loai_tai_lieu`, `ma_sinh_vien` |
+| `GET` | `/files/{file_id}` | Xem thông tin chi tiết tài liệu | Path param: `file_id` |
+| `GET` | `/files/{file_id}/download` | Tải file về máy (FileResponse) | Kiểm tra an toàn đường dẫn |
+| `DELETE` | `/files/{file_id}` | Xóa tài liệu (Xóa file + Xóa DB) | Rollback nếu xóa thất bại |
+| `GET` | `/storage/statistics` | Thống kê số lượng & dung lượng | Thống kê tổng & theo loại |
+
+---
+
+## 7. Phân tích Input/Output
+
+**Bảng chuẩn hóa dữ liệu đầu vào (POST /files/upload)**
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy tắc kiểm tra & Chuẩn hóa |
+| --- | --- | --- | --- |
+| `ho_ten` | String (Form) | Có | `strip() != ""` |
+| `email` | String (Form) | Có | Đúng định dạng email, `strip().lower()` |
+| `ma_sinh_vien` | String (Form) | Có | `strip().upper()` |
+| `loai_tai_lieu` | String (Form) | Có | Thuộc enum 5 loại tài liệu cho phép |
+| `tieu_de` | String (Form) | Có | `strip() != ""` |
+| `mo_ta` | String (Form) | Không | Tùy chọn |
+| `file` | UploadFile (File) | Có | Đúng nhóm extension, $\ge 1\text{ byte}$, $\le$ giới hạn MB |
+
+**Cấu trúc Response Envelope chuẩn hóa**
+
+```json
+{
+  "statusCode": 201,
+  "message": "Upload tài liệu thành công",
+  "error": null,
+  "data": {
+    "file_id": "7b8c9d0e-1f2a-4b3c-8d4e-5a6b7c8d9e0f",
+    "ho_ten": "Nguyễn Văn A",
+    "email": "vana@rikkei.edu.vn",
+    "ma_sinh_vien": "SV001234",
+    "loai_tai_lieu": "GIAO_TRINH",
+    "tieu_de": "Giáo trình FastAPI nâng cao",
+    "mo_ta": "Tài liệu học tập kỳ 1",
+    "ten_file_goc": "FastAPI_Advanced.v1.pdf",
+    "nhom_file": "TAI_LIEU",
+    "kich_thuoc": 5242880,
+    "thoi_gian_upload": "2026-08-19T15:30:00"
+  },
+  "path": "/files/upload",
+  "timestamp": "2026-08-19T15:30:00"
+}
+
+```
+
+**Danh mục mã lỗi chuẩn hóa**
+
+| Tình huống lỗi | HTTP Status | Mã lỗi hệ thống (`error`) |
+| --- | --- | --- |
+| Thiếu trường bắt buộc / Chuỗi toàn khoảng trắng | `400 Bad Request` | `INVALID_FORM_DATA` |
+| Email sai định dạng | `400 Bad Request` | `INVALID_EMAIL_FORMAT` |
+| Loại tài liệu không tồn tại | `400 Bad Request` | `INVALID_DOCUMENT_TYPE` |
+| File rỗng / Không có tên / Sai định dạng | `400 Bad Request` | `INVALID_FILE` |
+| File vượt dung lượng tối đa ($5\text{ MB} / 20\text{ MB}$) | `413 Payload Too Large` | `FILE_TOO_LARGE` |
+| Không tìm thấy `file_id` khi xem/tải/xóa | `404 Not Found` | `FILE_NOT_FOUND` |
+| Lỗi ghi đĩa I/O hoặc lỗi CSDL | `500 Internal Error` | `STORAGE_ERROR` |
+
+---
+
+## 8. Thiết kế cấu trúc thư mục
+
+```text
+smart_portal/
+├── app/
+│   ├── core/
+│   │   ├── config.py             # Cấu hình hằng số, đường dẫn storage, limit size
+│   │   ├── database.py           # Kết nối Database (SQLAlchemy Engine & Session)
+│   │   ├── exceptions.py         # Custom Exception Classes
+│   │   └── response_utils.py     # Hàm bọc JSON Envelope chuẩn hóa
+│   ├── models/
+│   │   └── document.py           # SQLAlchemy Model bảng tai_lieu
+│   ├── schemas/
+│   │   └── document.py           # Pydantic Schemas cho Request/Response
+│   ├── services/
+│   │   ├── file_service.py       # Xử lý file (Chunk stream, staging, commit, delete, magic check)
+│   │   └── document_service.py   # Điều phối nghiệp vụ Form + File + Database
+│   ├── routers/
+│   │   ├── document.py           # Router: /files/upload, /files, /files/{id}, download, delete
+│   │   └── storage.py            # Router: /storage/statistics
+│   └── main.py                   # Khởi tạo ứng dụng FastAPI & Global Exception Handler
+├── storage/                      # Thư mục lưu trữ vật lý độc lập
+│   ├── temp/                     # Lưu tạm file trong lúc stream chunk
+│   ├── tai_lieu/                 # Thư mục chính thức: PDF, DOCX, PPTX
+│   └── hinh_anh/                 # Thư mục chính thức: JPG, PNG
+├── tests/
+│   └── test_portal.py            # Bộ kiểm thử tự động
+├── requirements.txt
+└── README.md
+
+```
+
+---
+
+## 9. Sơ đồ kiến trúc phân tầng
+
+```
+[ Client / Browser / Postman / Swagger UI ]
+                     │  ▲
+        (HTTP Request)  │  (Standard Envelope Response)
+                     ▼  │
+┌────────────────────────────────────────────────────────┐
+│ 1. ROUTER LAYER (routers/document.py, storage.py)       │
+│    - Tiếp nhận Multipart Form Data & Query params       │
+│    - Bắt lỗi ngoại lệ & đóng gói Envelope Response     │
+└────────────────────────────┬───────────────────────────┘
+                             │
+                             ▼
+┌────────────────────────────────────────────────────────┐
+│ 2. SERVICE LAYER (services/document_service.py)        │
+│    - Validate & chuẩn hóa dữ liệu Form                 │
+│    - Điều phối luồng Upload, Staging, Commit, Rollback  │
+│    - Xử lý nghiệp vụ Tra cứu, Tải file, Thống kê       │
+└──────────────┬──────────────────────────┬──────────────┘
+               │                          │
+               ▼                          ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│ 3. FILE SERVICE              │ │ 4. DATABASE LAYER            │
+│    (services/file_service.py)│ │    (models/ & database.py)   │
+│ - Stream ghi chunk 1MB       │ │ - Model `tai_lieu`           │
+│ - Kiểm tra Magic Number      │ │ - Thực thi CRUD Transaction  │
+│ - Di chuyển file từ Staging  │ │ - Truy vấn tổng hợp thống kê │
+│ - Thao tác xóa an toàn       │ │                              │
+└──────────────┬───────────────┘ └──────────────┬───────────────┘
+               │                                │
+               ▼                                ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│ STORAGE VẬT LÝ               │ │ MYSQL / POSTGRESQL / SQLITE  │
+│ storage/temp, tai_lieu...    │ │ Bảng dữ liệu `tai_lieu`      │
+└──────────────────────────────┘ └──────────────────────────────┘
+
+```
+
+---
+
+## 10. Sơ đồ luồng Upload (POST /files/upload)
+
+```
+[1] Nhận Request (Form Data + UploadFile)
+        │
+        ▼
+[2] Kiểm tra dữ liệu Form (Bắt buộc, khoảng trắng, Regex email, Loại hợp lệ)
+        │  (Sai) ──────────────────────────────► 400 Bad Request
+        ▼ (Hợp lệ)
+[3] Kiểm tra tên & phần mở rộng của File
+        │  (Không tên/sai đuôi) ───────────────► 400 Bad Request
+        ▼ (Đúng đuôi theo nhóm)
+[4] Khởi tạo tên file ngẫu nhiên ({uuid}{ext}) & Stream ghi vào storage/temp/
+    - Đọc theo chunk 1MB
+    - Kiểm tra Magic Number ở chunk đầu tiên
+    - Theo dõi tổng dung lượng (ngắt ngay nếu > 5MB hoặc > 20MB)
+        │  (Vượt size / Sai Magic / Rỗng) ────► Xóa file temp ──► 400/413
+        ▼ (Ghi tạm thành công)
+[5] Di chuyển file từ storage/temp/ sang thư mục chính thức (tai_lieu hoặc hinh_anh)
+        │  (Lỗi I/O khi move) ────────────────► Xóa file temp ──► 500 STORAGE_ERROR
+        ▼ (Move thành công)
+[6] Thêm bản ghi mới vào CSDL (Bảng tai_lieu)
+        │  (Lỗi ghi DB) ──────────────────────► Kích hoạt ROLLBACK (Xem Mục 11)
+        ▼ (Ghi DB thành công)
+[7] Trả kết quả 201 Created kèm dữ liệu tài liệu
+
+```
+
+---
+
+## 11. Sơ đồ luồng Rollback (Bảo vệ dữ liệu nhất quán)
+
+```
+                       [ Phát hiện sự cố ]
+                                │
+        ┌───────────────────────┴───────────────────────┐
+        ▼                                               ▼
+[Trường hợp 1: Lỗi khi Move file]             [Trường hợp 2: Lỗi khi Ghi DB]
+        │                                               │
+        ▼                                               ▼
+1. Đóng kết nối file.                         1. db.rollback() hủy giao dịch DB.
+2. Xóa file dở dang trong `storage/temp/`.    2. Xóa ngay file vật lý đã chuyển
+3. Không ghi bất kỳ dữ liệu nào vào DB.          sang `storage/tai_lieu/` (hoặc `hinh_anh/`).
+        │                                               │
+        └───────────────────────┬───────────────────────┘
+                                │
+                                ▼
+         [ Đóng gói mã lỗi 500 STORAGE_ERROR trả về client ]
+         [ Hệ thống sạch sẽ 100%: Không file rác, không bản ghi ảo ]
+
+```
+
+---
+
+## 12. Sơ đồ luồng Tra cứu, Tải file & Xóa file
+
+* **Luồng Tra cứu (`GET /files` & `GET /files/{file_id}`):** Tiếp nhận filter $\rightarrow$ Query DB $\rightarrow$ Trả danh sách hoặc chi tiết. Nếu không thấy ID $\rightarrow$ Báo lỗi `404 FILE_NOT_FOUND`.
+* **Luồng Tải file (`GET /files/{file_id}/download`):** Tìm `file_id` trong DB $\rightarrow$ Kiểm tra file vật lý tồn tại $\rightarrow$ Kiểm tra chống Path Traversal (`file_path.resolve().startswith(STORAGE_DIR)`) $\rightarrow$ Trả về `FileResponse` kèm header `filename=ten_file_goc`.
+* **Luồng Xóa file (`DELETE /files/{file_id}`):** Tìm `file_id` trong DB $\rightarrow$ Xóa file vật lý trên đĩa trước $\rightarrow$ Xóa bản ghi trong DB $\rightarrow$ Trả về `200 OK`.
+
+---
+
+## 13. Sơ đồ luồng Thống kê dung lượng (`GET /storage/statistics`)
+
+* **Bước 1:** Router nhận yêu cầu `GET /storage/statistics`.
+* **Bước 2:** Service thực thi truy vấn tổng hợp SQL (`COUNT(id)`, `SUM(kich_thuoc)`) từ bảng `tai_lieu`.
+* **Bước 3:** Gom nhóm theo `loai_tai_lieu` (`GROUP BY loai_tai_lieu`) để tính số lượng và dung lượng chi tiết cho từng danh mục.
+* **Bước 4:** Bọc dữ liệu vào Envelope JSON và trả về cho client.

@@ -1,0 +1,61 @@
+# Bang chung kiem thu API - chay bang scripts/demo_evidence.py qua FastAPI TestClient that (khong mock service/router)
+
+  from starlette.testclient import TestClient as TestClient  # noqa
+
+--- Case thanh cong: nop bai hop le (attempt 1) ---
+HTTP 201
+{'success': True, 'message': 'Submission uploaded successfully', 'data': {'student_id': 'SV000123', 'assignment_id': 1, 'attempt': 1, 'original_filename': 'project.zip', 'stored_filename': 'SV000123_assignment_1_attempt_1_9ce6.zip', 'file_size': 1024, 'submitted_at': '2026-08-10T10:00:00'}}
+
+--- Case thanh cong: nop lai lan 2 (attempt 2) ---
+HTTP 201
+{'success': True, 'message': 'Submission uploaded successfully', 'data': {'student_id': 'SV000123', 'assignment_id': 1, 'attempt': 2, 'original_filename': 'project.zip', 'stored_filename': 'SV000123_assignment_1_attempt_2_b3fa.zip', 'file_size': 1024, 'submitted_at': '2026-08-10T10:00:00'}}
+
+--- Bay 1: assignment_id khong ton tai -> 404 ---
+HTTP 404
+{'detail': {'success': False, 'error': {'code': 'ASSIGNMENT_NOT_FOUND', 'message': 'Không tìm thấy bài tập có id=999'}}}
+
+--- Bay 2: assignment da dong (assignment_id=2) -> 409 ---
+HTTP 409
+{'detail': {'success': False, 'error': {'code': 'ASSIGNMENT_CLOSED', 'message': 'Bài tập hiện đã đóng, không nhận bài nộp'}}}
+
+--- Nop lan 3 de chuan bi cho bay 3 (attempt 3) ---
+HTTP 201
+{'success': True, 'message': 'Submission uploaded successfully', 'data': {'student_id': 'SV000123', 'assignment_id': 1, 'attempt': 3, 'original_filename': 'project.zip', 'stored_filename': 'SV000123_assignment_1_attempt_3_8e46.zip', 'file_size': 1024, 'submitted_at': '2026-08-10T10:00:00'}}
+
+--- Bay 3: nop lan thu 4 -> 409 MAX_ATTEMPTS_REACHED ---
+HTTP 409
+{'detail': {'success': False, 'error': {'code': 'MAX_ATTEMPTS_REACHED', 'message': 'Sinh viên đã nộp tối đa 3 lần cho bài tập này'}}}
+
+--- Bay 4: ten file chua duong dan (path traversal) -> luu an toan, khong ghi ra ngoai storage/ ---
+HTTP 201
+{'success': True, 'message': 'Submission uploaded successfully', 'data': {'student_id': 'SV000456', 'assignment_id': 1, 'attempt': 1, 'original_filename': '../../../etc/passwd.zip', 'stored_filename': 'SV000456_assignment_1_attempt_1_30b2.zip', 'file_size': 1024, 'submitted_at': '2026-08-10T10:00:00'}}
+
+--- Bay 5: sai phan mo rong .rar -> 400 INVALID_EXTENSION ---
+HTTP 400
+{'detail': {'success': False, 'error': {'code': 'INVALID_EXTENSION', 'message': "Định dạng file '.rar' không được chấp nhận, chỉ chấp nhận: .zip, .pdf"}}}
+
+--- Bay 6: file vuot kich thuoc (21MB > 20MB) -> 400 FILE_TOO_LARGE, khong ghi do dang ---
+HTTP 400
+{'detail': {'success': False, 'error': {'code': 'FILE_TOO_LARGE', 'message': 'File vượt quá kích thước cho phép (20MB)'}}}
+
+--- Case bo sung: file rong -> 400 EMPTY_FILE ---
+HTTP 400
+{'detail': {'success': False, 'error': {'code': 'EMPTY_FILE', 'message': 'File nộp bài rỗng, không có nội dung'}}}
+
+--- Case bo sung: het han nop bai -> 409 DEADLINE_PASSED ---
+HTTP 409
+{'detail': {'success': False, 'error': {'code': 'DEADLINE_PASSED', 'message': 'Đã quá hạn nộp bài tập'}}}
+
+--- Bay 7: loi I/O khi ghi file (gia lap disk full) -> 500 STORAGE_ERROR, khong ghi nhan, khong rac ---
+HTTP 500
+{'detail': {'success': False, 'error': {'code': 'STORAGE_ERROR', 'message': 'Lỗi khi lưu file: Disk full (simulated)'}}}
+Staging con lai ngay sau bay 7: []
+So attempt da ghi nhan cho SV000444: 0
+
+--- Cay thu muc storage/ sau toan bo test (khong con file rac trong staging) ---
+storage/submissions/assignment_1/SV000123/SV000123_assignment_1_attempt_1_9ce6.zip
+storage/submissions/assignment_1/SV000123/SV000123_assignment_1_attempt_3_8e46.zip
+storage/submissions/assignment_1/SV000123/SV000123_assignment_1_attempt_2_b3fa.zip
+storage/submissions/assignment_1/SV000456/SV000456_assignment_1_attempt_1_30b2.zip
+
+Staging con lai: []

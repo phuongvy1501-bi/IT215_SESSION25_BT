@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+storage/temp/*
+storage/tai_lieu/*
+storage/hinh_anh/*
+!storage/temp/.gitkeep
+!storage/tai_lieu/.gitkeep
+!storage/hinh_anh/.gitkeep
